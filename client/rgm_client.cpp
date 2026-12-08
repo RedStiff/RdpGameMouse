@@ -15,6 +15,7 @@
 
 #include "com_object.h"
 #include "rgm_audio_client.h"
+#include "../common/wlan_boost.h"
 #include <windows.h>
 #include <tsvirtualchannels.h>
 #include <atomic>
@@ -48,6 +49,17 @@ static void SendEvent(DWORD flags, LONG dx, LONG dy, LONG data) {
 
 // Стан робочого потоку; хук миші викликається в цьому ж потоці.
 static bool g_clipped;
+static std::atomic<bool> g_gameMode{false};  // копія g_clipped для інших потоків
+
+// Wi-Fi у режимі низької затримки, поки йде гра або грає звук з віддаленої машини.
+// Вимикається в HKCU\Software\RdpGameMouse, DWORD WlanBoost = 0.
+static bool WlanWanted() { return g_gameMode || AudioActive(); }
+
+static bool WlanBoostEnabled() {
+    DWORD v = 1, size = sizeof(v);
+    RegGetValueW(HKEY_CURRENT_USER, L"Software\\RdpGameMouse", L"WlanBoost", RRF_RT_REG_DWORD, nullptr, &v, &size);
+    return v != 0;
+}
 static LONG g_accX, g_accY;
 
 struct ButtonInfo { DWORD down, up; LONG data; UINT bit; };
@@ -226,11 +238,11 @@ static DWORD WINAPI Worker(void*) {
             } else {
                 Reclip();
             }
-            g_clipped = true;
+            g_clipped = g_gameMode = true;
             lastClip = now;
         } else if (!want && g_clipped) {
             ClipCursor(nullptr);
-            g_clipped = false;
+            g_clipped = g_gameMode = false;
             FlushMove();
             ReleaseHeldButtons();
         }
@@ -243,7 +255,7 @@ static DWORD WINAPI Worker(void*) {
         ClipCursor(nullptr);
         ReleaseHeldButtons();
     }
-    g_clipped = false;
+    g_clipped = g_gameMode = false;
     DestroyWindow(wnd);
     UnregisterClassW(wc.lpszClassName, g_inst);
     return 0;
@@ -259,6 +271,7 @@ public:
         g_stop = false;
         g_worker = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr);
         AudioInitialize(mgr);  // без звуку миша все одно працює
+        if (WlanBoostEnabled()) StartWlanBoost(WlanWanted, nullptr);
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Connected() override { return S_OK; }
@@ -267,6 +280,7 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Terminated() override {
+        StopWlanBoost();
         AudioTerminate();
         g_stop = true;
         if (g_worker) {

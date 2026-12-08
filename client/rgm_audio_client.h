@@ -5,3 +5,5 @@
 
 HRESULT AudioInitialize(IWTSVirtualChannelManager* mgr);
 void AudioTerminate();
+// Звук з віддаленої машини зараз грає (пакети надходили останні секунди).
+bool AudioActive();

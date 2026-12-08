@@ -312,7 +312,7 @@ static DWORD WINAPI AudioWorker(void*) {
         DWORD now = GetTickCount();
         bool open = g_openChannels > 0;
         UINT32 rate = g_jitter.Rate();
-        bool active = open && rate && now - g_jitter.LastPacket() < kIdleCloseMs;
+        bool active = AudioActive();
         if (active) {
             if (player.IsOpen() && player.Rate() != rate) player.Close();
             if (!player.IsOpen()) {
@@ -387,6 +387,10 @@ public:
         return S_OK;
     }
 };
+
+bool AudioActive() {
+    return g_openChannels > 0 && g_jitter.Rate() && GetTickCount() - g_jitter.LastPacket() < kIdleCloseMs;
+}
 
 HRESULT AudioInitialize(IWTSVirtualChannelManager* mgr) {
     AudioListenerCallback* cb = new AudioListenerCallback();

@@ -33,3 +33,5 @@ private:
 // Фоновий потік: відкриває канал RGAUDIO, коли плагін клієнта його приймає, і шле в нього
 // захоплений звук. log викликається з цього потоку.
 void StartAudioForwarding(void (*log)(const wchar_t* msg));
+// Звук зараз іде плагіну (надсилався останні секунди).
+bool AudioForwardingActive();

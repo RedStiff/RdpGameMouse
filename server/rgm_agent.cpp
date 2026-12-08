@@ -6,6 +6,7 @@
 //
 // Використання: RdpGameMouseAgent.exe [--process ІмяПроцесу] [--key Ctrl+Alt+F12] [--mode auto|always|off]
 //                                     [--exit-with-game] [--log файл] [--fullscreen [--exclude a,b,c]] [--audio]
+//                                     [--no-wlan-boost]
 //   --process         процес гри без .exe; без нього працює з будь-яким активним вікном.
 //   --fullscreen      загальносистемний режим: ціль — будь-яке вікно на весь монітор, крім
 //                     процесів з --exclude (за замовчуванням браузери й відеоплеєри). Один агент на сеанс.
@@ -15,8 +16,10 @@
 //   --exit-with-game  чекати запуску гри (до 2 хв) і завершитися, коли її закрито.
 //   --log             журнал рішень авто-режиму (для діагностики).
 //   --audio           передавати звук плагіну каналом RGAUDIO з малою затримкою (див. rgm_audio.cpp).
+//   --no-wlan-boost   не перемикати Wi-Fi у режим низької затримки на час гри (див. wlan_boost.h).
 
 #include "rgm_audio.h"
+#include "../common/wlan_boost.h"
 #include <windows.h>
 #include <wtsapi32.h>
 #include <pchannel.h>
@@ -425,6 +428,11 @@ static void Out(const wchar_t* fmt, ...) {
 
 static void AudioMessage(const wchar_t* msg) { Out(L"%ls", msg); }
 
+static volatile bool g_capture;  // копія стану гейм-режиму для потоку Wi-Fi
+static bool g_audio;
+
+static bool WlanWanted() { return g_capture || (g_audio && AudioForwardingActive()); }
+
 int wmain(int argc, wchar_t** argv) {
     // Фонова збірка (без консолі) має недійсний stdout.
     g_console = _fileno(stdout) >= 0;
@@ -433,7 +441,7 @@ int wmain(int argc, wchar_t** argv) {
     std::wstring keyName = L"Ctrl+Alt+F12";
     std::wstring logPath;
     Mode mode = ModeAuto;
-    bool exitWithGame = false, audio = false;
+    bool exitWithGame = false, audio = false, wlanBoost = true;
     for (int i = 1; i < argc; i++) {
         std::wstring a = argv[i];
         if (a == L"--fullscreen") {
@@ -455,6 +463,8 @@ int wmain(int argc, wchar_t** argv) {
             exitWithGame = true;
         } else if (a == L"--audio") {
             audio = true;
+        } else if (a == L"--no-wlan-boost") {
+            wlanBoost = false;
         } else {
             Out(L"Невідомий параметр: %ls", a.c_str());
             return 2;
@@ -481,7 +491,9 @@ int wmain(int argc, wchar_t** argv) {
         g_fullscreen ? L"будь-яке повноекранне вікно" : g_process.empty() ? L"будь-яке активне вікно" : g_process.c_str(),
         keyName.c_str());
     Out(L"Режим: %ls", kModeNames[mode]);
+    g_audio = audio;
     if (audio) StartAudioForwarding(AudioMessage);
+    if (wlanBoost) StartWlanBoost(WlanWanted, AudioMessage);
 
     Channel ch;
     DWORD started = GetTickCount(), lastGameCheck = 0, lastOpenTry = 0, lastStateSent = 0;
@@ -544,6 +556,7 @@ int wmain(int argc, wchar_t** argv) {
                 if (now - visibleSince >= kReleaseDelayMs) capture = false;
             }
         }
+        g_capture = capture;
         if (wasCapture && !capture) {
             ReleaseInjectedButtons();
             ClipCursor(nullptr);

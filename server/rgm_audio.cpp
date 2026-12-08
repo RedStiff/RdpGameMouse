@@ -124,6 +124,7 @@ bool LoopbackCapture::Read(std::vector<INT16>* out) {
 }
 
 static void (*g_log)(const wchar_t*);
+static volatile LONG g_lastSent;  // GetTickCount останнього надісланого пакета, 0 — ще не було
 
 static void Log(const wchar_t* fmt, ...) {
     if (!g_log) return;
@@ -194,8 +195,14 @@ static DWORD WINAPI ForwardThread(void*) {
             Log(L"Звуковий канал закрито, повторне підключення...");
             continue;
         }
+        if (!buf.empty()) InterlockedExchange(&g_lastSent, static_cast<LONG>(GetTickCount() | 1));
         Sleep(kPollMs);
     }
+}
+
+bool AudioForwardingActive() {
+    DWORD last = static_cast<DWORD>(g_lastSent);
+    return last && GetTickCount() - last < 5000;
 }
 
 void StartAudioForwarding(void (*log)(const wchar_t* msg)) {
